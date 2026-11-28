@@ -83,3 +83,6 @@ render.yml
 # ─── Local Development Files ──────────────────────────────────────
 localhost.pem
 localhost-key.pem
+# Local backups and dead files
+server.js.bak-*
+prompt.html

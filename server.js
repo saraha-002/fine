@@ -1515,6 +1515,16 @@ app.get('/dashboard.html', (req, res) => res.sendFile(path.join(__dirname, 'dash
 app.get('/admin.html', (req, res) => res.sendFile(path.join(__dirname, 'admin.html')));
 app.get('/payment.html', (req, res) => res.sendFile(path.join(__dirname, 'payment.html')));
 
+// ─── Harden admin pages (no index, no referrer leak) ───────────
+app.use((req, res, next) => {
+    const p = req.path.toLowerCase();
+    if (p === '/admin.html' || p === '/bingwa-admin.html') {
+        res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
+        res.setHeader('Referrer-Policy', 'no-referrer');
+    }
+    next();
+});
+
 // ─── Dynamic Profile Page ───────────────────────────────────────
 app.get('/profiles/:slug.html', async (req, res) => {
     try {

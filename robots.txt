@@ -20,3 +20,5 @@ Crawl-delay: 0.5
 User-agent: Bingbot
 Allow: /
 Crawl-delay: 0.5
+Disallow: /bingwa-admin.html
+Disallow: /admin.html
