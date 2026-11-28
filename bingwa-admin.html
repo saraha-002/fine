@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bingwa Admin — Send Prompt</title>
+  <link rel="icon" type="image/webp" href="/fineescorts-favicon.webp">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+    body { margin: 0; background: #0d0d0d; color: #eaeaea; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
+    .card { width: 100%; max-width: 460px; background: #1a1a1a; border: 1px solid #2c2c2c; border-radius: 14px; padding: 26px; }
+    .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; padding-bottom: 16px; border-bottom: 1px solid #2c2c2c; }
+    h1 { margin: 0; font-size: 1.25rem; color: #c7a76c; }
+    .logout { background: transparent; border: 1px solid #2c2c2c; color: #888; padding: 6px 12px; border-radius: 6px; cursor: pointer; font-size: 12px; }
+    .logout:hover { border-color: #ff6b6b; color: #ff6b6b; }
+    .subtitle { color: #888; font-size: 0.85rem; margin-bottom: 20px; }
+    label { display: block; font-size: 0.8rem; font-weight: 600; color: #a0a0a0; margin-bottom: 6px; }
+    input { width: 100%; padding: 12px; border: 2px solid #2c2c2c; border-radius: 8px; background: #0d0d0d; color: #eaeaea; font-size: 16px; margin-bottom: 14px; }
+    input:focus { border-color: #c7a76c; outline: none; }
+    .btn { width: 100%; padding: 14px; border: none; border-radius: 8px; background: #25D366; color: #0d0d0d; font-size: 16px; font-weight: 700; cursor: pointer; }
+    .btn:disabled { background: #444; color: #999; cursor: not-allowed; }
+    .result { margin-top: 14px; padding: 14px; border-radius: 8px; font-size: 14px; display: none; line-height: 1.5; }
+    .result.ok { display: block; background: #1a3a2a; color: #4CAF50; border-left: 4px solid #4CAF50; }
+    .result.err { display: block; background: #3a1a1a; color: #ff6b6b; border-left: 4px solid #ff6b6b; }
+    .back { display: block; text-align: center; margin-top: 16px; color: #666; font-size: 13px; text-decoration: none; }
+    .back:hover { color: #c7a76c; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="header">
+      <h1><i class="fas fa-paper-plane"></i> Send M-Pesa Prompt</h1>
+      <button class="logout" onclick="logout()">Logout</button>
+    </div>
+    <div class="subtitle">Type client's number + amount. They get the prompt on their phone.</div>
+
+    <label>Client phone number</label>
+    <input type="tel" id="phone" placeholder="0712345678" inputmode="numeric" />
+
+    <label>Amount (KES)</label>
+    <input type="number" id="amount" placeholder="e.g. 100" min="1" max="150000" />
+
+    <label>Description (what client sees)</label>
+    <input type="text" id="description" value="Bingwa bundle" />
+
+    <button class="btn" id="sendBtn"><i class="fas fa-paper-plane"></i> Send Prompt to Client</button>
+    <div class="result" id="result"></div>
+
+    <a href="/admin.html" class="back">← Back to Main Admin</a>
+  </div>
+
+  <script>
+    // ── Admin auth guard (same JWT as admin.html) ──────────────
+    const API_BASE = window.location.origin;
+    const token = localStorage.getItem('token');
+    const user = JSON.parse(localStorage.getItem('user') || '{}');
+
+    if (!token) {
+      window.location.href = '/login.html';
+    } else if (user.role !== 'admin') {
+      alert('Admin access required');
+      window.location.href = '/dashboard.html';
+    }
+
+    function logout() {
+      localStorage.removeItem('token');
+      localStorage.removeItem('user');
+      window.location.href = '/login.html';
+    }
+
+    // ── Send prompt ────────────────────────────────────────────
+    const btn = document.getElementById('sendBtn');
+    const result = document.getElementById('result');
+
+    btn.onclick = async () => {
+      const phone = document.getElementById('phone').value.trim();
+      const amount = Number(document.getElementById('amount').value);
+      const description = document.getElementById('description').value.trim() || 'Bingwa bundle';
+
+      if (!phone) return alert('Enter client phone number');
+      if (!amount || amount < 1) return alert('Enter a valid amount');
+
+      btn.disabled = true;
+      btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Sending…';
+      result.className = 'result';
+      result.textContent = '';
+
+      try {
+        const res = await fetch(API_BASE + '/api/admin/bingwa/prompt', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer ' + token
+          },
+          body: JSON.stringify({ phone, amount, description })
+        });
+
+        if (res.status === 401) {
+          logout();
+          return;
+        }
+
+        const data = await res.json();
+        if (data.success) {
+          result.className = 'result ok';
+          result.innerHTML = `✅ Prompt sent to <strong>${phone}</strong> for <strong>KES ${amount}</strong>.<br><small>Client enters M-Pesa PIN on their phone. You'll see the payment in your M-Pesa SMS.</small>`;
+          document.getElementById('phone').value = '';
+          document.getElementById('amount').value = '';
+        } else {
+          result.className = 'result err';
+          result.textContent = '❌ ' + (data.message || 'Failed to send prompt');
+        }
+      } catch (e) {
+        result.className = 'result err';
+        result.textContent = '❌ Network error. Try again.';
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = '<i class="fas fa-paper-plane"></i> Send Prompt to Client';
+      }
+    };
+
+    // Allow pressing Enter in any input to submit
+    ['phone', 'amount', 'description'].forEach(id => {
+      document.getElementById(id).addEventListener('keydown', e => {
+        if (e.key === 'Enter') btn.click();
+      });
+    });
+  </script>
+</body>
+</html>

@@ -1393,6 +1393,70 @@ app.get('/api/payment-status/:checkoutRequestId', authenticate, async (req, res)
     }
 });
 
+// ═══════════════════════════════════════════════════════════════
+// BINGWA — minimal manual prompt tool (2 routes only)
+//   1. POST /api/admin/bingwa/prompt  (admin JWT -> sends STK push)
+//   2. POST /api/bingwa/callback      (Tuma webhook -> logs payment)
+// ═══════════════════════════════════════════════════════════════
+
+function bingwaNormalizePhone(phone) {
+    let clean = String(phone).replace(/\D/g, '');
+    if (clean.startsWith('0')) clean = '254' + clean.slice(1);
+    if (clean.length === 9 && (clean.startsWith('7') || clean.startsWith('1'))) clean = '254' + clean;
+    return clean;
+}
+
+app.post('/api/admin/bingwa/prompt', authenticate, async (req, res) => {
+    const admin = await requireAdmin(req, res);
+    if (!admin) return;
+    try {
+        const phone = bingwaNormalizePhone(req.body.phone);
+        if (phone.length !== 12) {
+            return res.status(400).json({ success: false, message: 'Enter valid phone (e.g. 0712345678)' });
+        }
+        const amount = Number(req.body.amount);
+        if (!amount || amount < 1 || amount > 150000) {
+            return res.status(400).json({ success: false, message: 'Amount must be KES 1 - 150,000' });
+        }
+        const desc = (req.body.description || 'Bingwa bundle').slice(0, 60);
+
+        const token = await getTumaToken();
+        const resp = await fetch(`${process.env.TUMA_API_URL}/payment/stk-push`, {
+            method: 'POST',
+            headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                amount,
+                phone,
+                description: desc,
+                callback_url: `${process.env.BASE_URL || 'https://fineescorts.co.ke'}/api/bingwa/callback?k=${process.env.TUMA_WEBHOOK_SECRET}`
+            })
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.success) {
+            return res.status(502).json({ success: false, message: data.message || 'Tuma rejected the prompt' });
+        }
+        console.log(`BINGWA PROMPT -> ${phone} KES ${amount} "${desc}" by ${admin.email}`);
+        res.json({ success: true, message: `Prompt sent to ${phone} for KES ${amount}` });
+    } catch (err) {
+        console.error('Bingwa prompt error:', err.message);
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+app.post('/api/bingwa/callback', (req, res) => {
+    if (!process.env.TUMA_WEBHOOK_SECRET || req.query.k !== process.env.TUMA_WEBHOOK_SECRET) {
+        return res.sendStatus(401);
+    }
+    const p = req.body || {};
+    const success = String(p.status || '').toLowerCase() === 'completed' && p.result_code === 0;
+    if (success) {
+        console.log(`BINGWA PAID: KES ${p.amount} - receipt ${p.mpesa_receipt_number} (checkout ${p.checkout_request_id})`);
+    } else {
+        console.log(`BINGWA FAILED: ${p.result_desc || 'no reason'} (checkout ${p.checkout_request_id})`);
+    }
+    res.sendStatus(200);
+});
+
 // ─── Test Email (admin only) ────────────────────────────────────
 app.get('/api/test-email', authenticate, async (req, res) => {
     const admin = await requireAdmin(req, res);
